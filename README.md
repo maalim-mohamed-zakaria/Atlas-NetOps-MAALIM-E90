@@ -9,6 +9,8 @@
 
 Ce projet porte sur l'automatisation et la supervision des infrastructures réseau Cisco à travers les API de Catalyst Center, IOS XE et Cisco ACI.
 
+Il permet d'automatiser l'inventaire des équipements, la supervision du campus, la configuration d'un routeur et le déploiement d'une architecture réseau dans un datacenter.
+
 ## État d'avancement
 
 | Niveau | Description | État |
@@ -16,8 +18,8 @@ Ce projet porte sur l'automatisation et la supervision des infrastructures rése
 | 0 | Découverte des API avec Postman | Réalisé |
 | 1 | Inventaire automatisé | Réalisé en mode réel et Plan B |
 | 2 | Supervision du campus | Réalisé en mode réel et Plan B |
-| 3 | Configuration d'un routeur IOS XE | Tests réalisés en Plan B |
-| 4 | Automatisation du datacenter ACI | À réaliser |
+| 3 | Configuration d'un routeur IOS XE | Réalisé en mode réel sur On-Demand et Plan B |
+| 4 | Automatisation du datacenter ACI | Réalisé en mode réel et Plan B |
 | 5 | Orchestration globale | À réaliser |
 
 ## Installation
@@ -34,6 +36,16 @@ Copier le fichier `.env.exemple` vers `.env`, puis renseigner les paramètres de
 
 Le fichier `.env` contient les informations d'authentification et ne doit pas être ajouté au dépôt Git.
 
+## Paramètres propres à l'étudiant
+
+| Paramètre | Valeur |
+|---|---|
+| Code étudiant | E90 |
+| Interface Loopback | Loopback190 |
+| Adresse Loopback | 10.100.90.1/32 |
+| Tenant ACI | Atlas-E90 |
+| Passerelle du sous-réseau ACI | 10.190.1.1/24 |
+
 ## Utilisation
 
 ### Niveau 1 : Inventaire
@@ -42,11 +54,15 @@ Le fichier `.env` contient les informations d'authentification et ne doit pas ê
 python inventaire.py
 ```
 
+Le script affiche les équipements du campus et génère le fichier `inventaire.csv`.
+
 ### Niveau 2 : Supervision
 
 ```cmd
 python sante.py
 ```
+
+Le script génère le fichier `rapport_sante.md`, contenant les alertes, l'état des équipements, la santé des clients et les incidents ouverts.
 
 ### Niveau 3 : Routeur IOS XE
 
@@ -64,6 +80,39 @@ L'exécution sans argument enchaîne automatiquement les quatre premières actio
 python routeur.py
 ```
 
+Les opérations de configuration concernent exclusivement Loopback190.
+
+### Niveau 4 : Datacenter ACI
+
+```cmd
+python datacenter.py lister
+python datacenter.py deployer
+python datacenter.py verifier
+python datacenter.py supprimer
+```
+
+L'exécution sans argument permet de lister les tenants, de déployer le tenant de l'étudiant et de vérifier son contenu :
+
+```cmd
+python datacenter.py
+```
+
+L'architecture déployée contient les éléments suivants :
+
+| Objet | Nom ou valeur |
+|---|---|
+| Tenant | Atlas-E90 |
+| VRF | vrf-prod |
+| Bridge Domain | bd-boutique |
+| Passerelle | 10.190.1.1/24 |
+| Application Profile | boutique |
+| EPG consommateur | web |
+| EPG fournisseur | db |
+| Contrat | web-vers-db |
+| Filtre | postgresql |
+| Protocole | TCP |
+| Port de destination | 5432 |
+
 ## Mode Plan B
 
 Le mode Plan B permet d'utiliser les réponses enregistrées fournies dans le dossier `planb`.
@@ -74,11 +123,19 @@ Pour l'activer temporairement sous Windows :
 set "PLAN_B=1"
 ```
 
+Pour imposer temporairement le mode réel :
+
+```cmd
+set "PLAN_B=0"
+```
+
 Pour supprimer cette variable temporaire et revenir à la configuration du fichier `.env` :
 
 ```cmd
 set "PLAN_B="
 ```
+
+Les simulations locales des opérations de configuration sont explicitement distinguées des opérations effectuées sur les équipements réels.
 
 ## Journal des difficultés techniques
 
@@ -101,7 +158,7 @@ Les requêtes RESTCONF ont été testées avec Postman et Python.
 
 Une tentative d'accès à une sandbox On-Demand a été réalisée avec OpenConnect sous Windows.
 
-L'authentification VPN et la négociation CSTP/DTLS ont réussi. Toutefois, la création de l'adaptateur virtuel Wintun a échoué.
+L'authentification VPN et la négociation CSTP/DTLS ont réussi. Toutefois, la création de l'adaptateur virtuel Wintun a initialement échoué.
 
 Messages d'erreur principaux :
 
@@ -112,17 +169,84 @@ Send BYE packet: Set up tun device failed
 Disconnected
 ```
 
-La réinstallation du pilote Wintun et l'exécution du client VPN en tant qu'administrateur n'ont pas résolu le problème.
+La réinstallation du pilote Wintun et l'exécution du client VPN en tant qu'administrateur n'ont pas immédiatement résolu le problème.
 
-### Solution de continuité
+### Solution de continuité : Plan B
 
-Le niveau 3 a été testé en Plan B à partir des réponses enregistrées fournies par le professeur.
+Afin de poursuivre le projet malgré les difficultés de connexion, le niveau 3 a initialement été testé en Plan B à partir des réponses enregistrées fournies par le professeur.
 
 Une simulation locale persistante a été ajoutée pour reproduire les opérations PUT et DELETE ainsi que les vérifications associées.
 
 Les résultats simulés sont explicitement identifiés. Ils ne constituent pas des preuves de modification du routeur réel.
 
-Les opérations réelles RESTCONF et la vérification SSH restent à valider. L'acceptation de la simulation des écritures RESTCONF reste à confirmer auprès du professeur.
+### 26/12/2026 : Rétablissement de la connexion VPN
+
+Après plusieurs tentatives, une connexion VPN fonctionnelle a finalement été établie avec OpenConnect vers la sandbox Catalyst 8000v On-Demand.
+
+Le routeur est accessible à l'adresse privée `10.10.20.48`.
+
+Les tests de connectivité ont confirmé l'accessibilité des trois ports nécessaires :
+
+| Service | Port | Résultat |
+|---|---|---|
+| SSH | 22 | TcpTestSucceeded : True |
+| RESTCONF | 443 | TcpTestSucceeded : True |
+| NETCONF | 830 | TcpTestSucceeded : True |
+
+L'authentification SSH a également réussi.
+
+La cause exacte de l'échec initial de création de l'adaptateur Wintun n'a pas été formellement identifiée.
+
+### Validation du niveau 3 en mode réel
+
+Après le rétablissement de la connexion VPN, toutes les actions du script `routeur.py` ont été testées sur le routeur IOS XE accessible dans la sandbox On-Demand.
+
+| Manipulation | Résultat obtenu |
+|---|---|
+| Lecture du routeur | Nom et sept interfaces récupérés |
+| Première création de Loopback190 | HTTP 201 |
+| Deuxième création de Loopback190 | HTTP 204 |
+| Vérification RESTCONF | Adresse et description conformes |
+| Lecture NETCONF | Configuration XML récupérée |
+| Vérification SSH | Configuration confirmée |
+| Suppression de Loopback190 | HTTP 204 |
+| Vérification après suppression | Loopback190 absente |
+| Deuxième suppression | Aucune erreur |
+| Exécution automatique | Quatre premières actions exécutées avec succès |
+
+Les paramètres affichés de l'interface GigabitEthernet1 sont restés inchangés.
+
+Les captures du Plan B ont été conservées afin de documenter les tests de continuité réalisés avant le rétablissement de la connexion.
+
+La sandbox On-Demand a été utilisée comme solution alternative à la sandbox Always-On initialement prévue. Cette différence est explicitement documentée et son acceptation reste à confirmer auprès du professeur.
+
+## Validation du niveau 4
+
+Le niveau 4 a été réalisé sur la sandbox Cisco APIC à l'adresse `https://sandboxapicdc.cisco.com`.
+
+Les premières manipulations ont été effectuées avec Postman, puis automatisées avec le script `datacenter.py`.
+
+| Manipulation | Résultat obtenu |
+|---|---|
+| Authentification APIC | HTTP 200 |
+| Liste initiale des tenants dans Postman | 23 tenants |
+| Création du tenant avec Postman | HTTP 200 |
+| Lecture du contenu | 5 objets attendus |
+| Vérification graphique APIC | Architecture présente |
+| Vérification du filtre | TCP, port 5432 |
+| Vérification du sous-réseau | 10.190.1.1/24 |
+| Déploiement Python | HTTP 200 |
+| Deuxième déploiement | HTTP 200, objets attendus conservés |
+| Suppression Python | HTTP 200 |
+| Vérification après suppression | Atlas-E90 absent |
+| Exécution automatique | Réussie |
+| Exécution en Plan B | Réussie |
+
+Les cinq objets recherchés par la requête de vérification sont la VRF, le Bridge Domain, les deux EPG et le contrat.
+
+Le filtre PostgreSQL et le sous-réseau ont également été vérifiés dans l'interface graphique APIC.
+
+Les tests du Plan B constituent une validation complémentaire du fonctionnement hors connexion.
 
 ## Documentation et preuves
 
@@ -130,9 +254,21 @@ Les réponses aux questions, les résultats des tests et les explications techni
 
 Les captures sont classées par niveau dans le dossier `captures`.
 
+| Dossier | Contenu |
+|---|---|
+| captures/niveau0 | Découverte des API et authentification |
+| captures/niveau1 | Inventaire et gestion des erreurs |
+| captures/niveau2 | Supervision et rapports de santé |
+| captures/niveau3 | Diagnostics, tests Plan B et tests réels IOS XE |
+| captures/niveau4 | Déploiement et vérification du datacenter ACI |
+
 ## Précautions
 
 - Ne jamais publier les identifiants et les jetons d'authentification.
+- Ne jamais ajouter le fichier `.env` au dépôt Git.
 - Ne jamais modifier l'interface GigabitEthernet1 du routeur.
 - Limiter les opérations de configuration à l'interface Loopback de l'étudiant.
+- Limiter les opérations ACI au tenant Atlas-E90.
+- Ne jamais modifier les ressources appartenant aux autres utilisateurs.
 - Distinguer systématiquement les résultats réels des résultats simulés.
+- Supprimer les ressources de test de l'étudiant après les manipulations.

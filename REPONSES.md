@@ -522,42 +522,51 @@ Les tests réalisés en mode réel et en mode Plan B ont permis de vérifier le 
 
 Cette réalisation constitue une étape supplémentaire vers l'automatisation globale des opérations réseau du campus Atlas Distribution.
 ---
-# Niveau 3 : Configurer un routeur IOS XE par API
 
-## 3.1. Objectif
+## Niveau 3 : Configurer un routeur IOS XE par API
+
+### 3.1. Objectif
 
 L'objectif de ce niveau est de configurer un routeur Cisco IOS XE à l'aide des protocoles RESTCONF et NETCONF, en exploitant les modèles de données YANG.
 
 Nous avons développé le script `routeur.py`, permettant de consulter les interfaces, de créer une interface Loopback propre à l'étudiant, de vérifier sa configuration et de la supprimer.
 
-## 3.2. Réponses aux questions
+Les manipulations ont initialement été réalisées en Plan B en raison de difficultés d'accès à la sandbox Always-On. Après le rétablissement de la connexion VPN vers une sandbox On-Demand, nous avons également validé les différentes actions sur un routeur réel.
 
-### Question 1 : Lancez creer deux fois. Quels codes HTTP obtenez-vous, et pourquoi sont-ils différents ?
+### 3.2. Réponses aux questions
 
-Lors des tests en Plan B, nous avons obtenu les codes simulés suivants :
+#### Question 1 : Lancez creer deux fois. Quels codes HTTP obtenez-vous, et pourquoi sont-ils différents ?
 
-- Premier appel : HTTP 201 Created, correspondant à la création d'une nouvelle ressource.
-- Deuxième appel : HTTP 204 No Content, correspondant à la mise à jour d'une ressource existante sans contenu retourné.
+Lors des tests en mode réel, nous avons obtenu les codes HTTP suivants :
 
-La méthode PUT est idempotente. Plusieurs exécutions d'une même requête PUT conduisent au même état final de la ressource, sans créer plusieurs interfaces identiques.
+| Exécution | Code HTTP | Signification |
+|---|---|---|
+| Premier appel | 201 Created | Création d'une nouvelle ressource |
+| Deuxième appel | 204 No Content | Mise à jour d'une ressource existante sans corps de réponse |
 
-Ces codes ont été reproduits par notre simulation locale et ne constituent pas des réponses HTTP reçues du routeur réel.
+Lors du premier appel, l'interface Loopback190 n'existait pas encore. Le routeur a donc créé une nouvelle ressource.
 
-### Question 2 : PUT, PATCH ou POST pour créer une interface : quelle différence ?
+Lors du deuxième appel, l'interface existait déjà. Le routeur a appliqué la même configuration sans créer une nouvelle interface.
+
+La méthode PUT est idempotente. Plusieurs exécutions d'une même requête PUT conduisent au même état final de la ressource, sans créer de doublon.
+
+Les résultats obtenus en mode réel correspondent aux codes précédemment reproduits dans notre simulation locale en Plan B.
+
+#### Question 2 : PUT, PATCH ou POST pour créer une interface : quelle différence ?
 
 - PUT : crée ou remplace une ressource à une URI déterminée. Cette méthode est idempotente.
-- PATCH : modifie partiellement une ressource existante, sans remplacer nécessairement toute sa configuration.
+- PATCH : modifie partiellement une ressource, sans remplacer nécessairement toute sa configuration.
 - POST : permet notamment de créer une ressource dans une collection. Cette méthode n'est pas nécessairement idempotente.
 
 Dans notre projet, nous utilisons PUT car le nom de l'interface et son URI sont connus à l'avance. Cette méthode permet de créer ou de mettre à jour Loopback190 sans créer de doublon.
 
-### Question 3 : Comparez la Loopback lue en RESTCONF (JSON) et en NETCONF (XML) : est-ce le même modèle YANG ?
+#### Question 3 : Comparez la Loopback lue en RESTCONF (JSON) et en NETCONF (XML) : est-ce le même modèle YANG ?
 
-RESTCONF et NETCONF utilisent les mêmes modèles de données YANG pour représenter la configuration des interfaces, notamment `ietf-interfaces` et `ietf-ip`.
+RESTCONF et NETCONF utilisent ici les mêmes modèles de données YANG pour représenter la configuration des interfaces, notamment `ietf-interfaces` et `ietf-ip`.
 
-RESTCONF utilise ici une représentation JSON, tandis que NETCONF utilise une représentation XML.
+RESTCONF utilise une représentation JSON, tandis que NETCONF utilise une représentation XML.
 
-Les informations obtenues lors de nos tests en Plan B sont identiques :
+Les informations récupérées lors des tests réels sont cohérentes :
 
 | Paramètre | RESTCONF (JSON) | NETCONF (XML) |
 |---|---|---|
@@ -565,19 +574,20 @@ Les informations obtenues lors de nos tests en Plan B sont identiques :
 | Description | Projet Atlas - etudiant E90 | Projet Atlas - etudiant E90 |
 | Adresse IPv4 | 10.100.90.1 | 10.100.90.1 |
 | Masque | 255.255.255.255 | 255.255.255.255 |
-| État administratif | Activé | Activé |
+
+RESTCONF repose sur HTTP et utilise notamment les méthodes GET, PUT et DELETE. NETCONF utilise des opérations RPC, transportées ici par SSH sur le port 830.
 
 La différence concerne donc le protocole de communication et le format de représentation, et non le modèle de données utilisé.
 
-### Question 4 : Connectez-vous en SSH au routeur et tapez show running-config interface Loopbackxxx : que voyez-vous ?
+#### Question 4 : Connectez-vous en SSH au routeur et tapez show running-config interface Loopbackxxx : que voyez-vous ?
 
-Pour notre code étudiant E90, la commande correspondante est :
+Après le rétablissement de la connexion VPN, nous avons établi une session SSH avec le routeur IOS XE et exécuté la commande suivante :
 
 ```text
 show running-config interface Loopback190
 ```
 
-La configuration attendue est :
+Les principaux paramètres de la configuration sont :
 
 ```text
 interface Loopback190
@@ -586,29 +596,32 @@ interface Loopback190
 end
 ```
 
-Cette commande permet normalement de vérifier que la configuration effectuée par RESTCONF est également présente dans la configuration active du routeur IOS XE.
+Cette vérification confirme que la configuration effectuée à travers RESTCONF est présente dans la configuration active du routeur IOS XE.
 
-Cependant, les tentatives de connexion SSH à la sandbox Catalyst 8000v Always-On ont échoué malgré plusieurs réservations et renouvellements des identifiants.
+Les paramètres consultés par SSH correspondent aux informations récupérées avec RESTCONF et NETCONF.
 
-Nous n'avons donc pas pu exécuter cette commande sur le routeur réel. La configuration présentée ci-dessus correspond au résultat théorique attendu et non à une sortie SSH effectivement obtenue.
+La preuve de cette vérification est disponible dans la capture `N3_21_SSH_Verification_Running_Config.PNG`.
 
-## 3.3. Identification de l'interface de l'étudiant
+### 3.3. Identification de l'interface de l'étudiant
 
 Le script utilise le code étudiant défini dans le fichier `.env` et la fonction `numero_etudiant()` fournie dans `commun.py`.
 
 Les paramètres sont calculés automatiquement :
 
-- Code étudiant : E90.
-- Numéro étudiant : 90.
-- Numéro de Loopback : 100 + 90 = 190.
-- Nom de l'interface : Loopback190.
-- Adresse IPv4 : 10.100.90.1.
-- Masque : 255.255.255.255 (/32).
-- Description : Projet Atlas - etudiant E90.
+| Paramètre | Valeur |
+|---|---|
+| Code étudiant | E90 |
+| Numéro étudiant | 90 |
+| Numéro de Loopback | 100 + 90 = 190 |
+| Nom de l'interface | Loopback190 |
+| Adresse IPv4 | 10.100.90.1 |
+| Masque | 255.255.255.255 |
+| Préfixe | /32 |
+| Description | Projet Atlas - etudiant E90 |
 
 Les fonctions `nom_loopback()` et `adresse_loopback()` sont définies afin de permettre leur réutilisation au niveau 5.
 
-## 3.4. Fonctionnement du script
+### 3.4. Fonctionnement du script
 
 Le script `routeur.py` propose cinq actions :
 
@@ -622,11 +635,11 @@ Le script `routeur.py` propose cinq actions :
 
 Lorsque le script est exécuté sans argument, il enchaîne automatiquement les actions `lire`, `creer`, `verifier` et `netconf`.
 
-Des contrôles supplémentaires permettent d'éviter la modification ou la suppression d'une interface qui ne correspond pas à celle de l'étudiant.
+Des contrôles supplémentaires permettent de limiter les opérations de configuration à l'interface de l'étudiant.
 
 L'interface GigabitEthernet1, utilisée pour l'administration du routeur, n'est jamais ciblée par les opérations d'écriture.
 
-## 3.5. Difficultés rencontrées avec la sandbox
+### 3.5. Difficultés rencontrées avec la sandbox
 
 Le 26 décembre 2026, nous avons effectué plusieurs tentatives d'accès à la sandbox Catalyst 8000v Always-On.
 
@@ -639,13 +652,31 @@ Les difficultés suivantes ont été constatées :
 
 Nous avons renouvelé les réservations et testé plusieurs réseaux ainsi que différents outils, notamment Postman, Python et OpenSSH.
 
-Une tentative complémentaire a été effectuée avec une sandbox On-Demand et le client VPN OpenConnect. L'authentification VPN et la négociation du tunnel ont réussi, mais la création de l'interface réseau virtuelle sous Windows a échoué avec le message `Set up tun device failed`.
+Une tentative complémentaire a été effectuée avec une sandbox On-Demand et le client VPN OpenConnect.
 
-La cause exacte des difficultés rencontrées avec la sandbox Always-On n'a pas pu être confirmée.
+Initialement, l'authentification VPN et la négociation du tunnel ont réussi, mais la création de l'interface réseau virtuelle sous Windows a échoué avec le message `Set up tun device failed`.
 
-Afin de poursuivre le projet, nous avons utilisé le mode Plan B.
+Afin de poursuivre le projet malgré ces difficultés, nous avons temporairement utilisé le mode Plan B.
 
-## 3.6. Mise en œuvre du Plan B
+Après plusieurs tentatives supplémentaires, nous avons finalement obtenu une connexion VPN fonctionnelle avec OpenConnect.
+
+Les tests de connectivité vers le routeur On-Demand ont donné les résultats suivants :
+
+| Service | Port | Résultat |
+|---|---|---|
+| SSH | 22 | TcpTestSucceeded : True |
+| RESTCONF | 443 | TcpTestSucceeded : True |
+| NETCONF | 830 | TcpTestSucceeded : True |
+
+Le routeur est accessible à l'adresse privée `10.10.20.48`.
+
+Nous avons adapté les paramètres de connexion dans `.env`, puis exécuté le même script Python en mode réel, sans modification de son code.
+
+La cause exacte des difficultés initiales n'a pas été formellement identifiée.
+
+L'utilisation de la sandbox On-Demand constitue une alternative à la sandbox Always-On initialement prévue. Cette différence est documentée dans le README et son acceptation reste à confirmer auprès du professeur.
+
+### 3.6. Mise en œuvre du Plan B
 
 Nous avons exploité les fichiers enregistrés fournis dans le dossier `planb` :
 
@@ -659,51 +690,457 @@ Cette simulation conserve l'état des interfaces dans le fichier temporaire `.ro
 
 Les fichiers originaux fournis par le professeur ne sont pas modifiés. Le fichier temporaire est également exclu du suivi Git.
 
-La réponse XML enregistrée est adaptée aux paramètres de l'étudiant E90 et à l'état simulé de la Loopback.
+La réponse XML enregistrée est adaptée aux paramètres de l'étudiant E90.
 
 Toutes les opérations simulées sont explicitement identifiées dans les sorties du script.
 
-## 3.7. Résultats des tests
+Le Plan B a permis de poursuivre le développement avant le rétablissement de la connexion. Il constitue désormais un mode de fonctionnement complémentaire aux opérations réelles validées sur la sandbox On-Demand.
 
-| Test | Résultat observé en Plan B |
+### 3.7. Résultats des tests
+
+#### Comparaison entre le mode réel et le Plan B
+
+| Test | Plan B | Mode réel |
+|---|---|---|
+| Lecture du routeur | Cat8000V | cat8000v |
+| Interfaces initiales | 4 interfaces | 7 interfaces |
+| Première création | HTTP 201 simulé | HTTP 201 |
+| Deuxième création | HTTP 204 simulé | HTTP 204 |
+| Vérification IPv4 | Adresse conforme | Adresse conforme |
+| Lecture NETCONF | XML adapté | XML retourné par le routeur |
+| Vérification SSH | Non applicable | Réussie |
+| Suppression | HTTP 204 simulé | HTTP 204 |
+| Vérification après suppression | Loopback190 absente | Loopback190 absente |
+| Deuxième suppression | Aucune erreur | Aucune erreur |
+| Exécution sans argument | Réussie | Réussie |
+
+#### Interfaces initiales du routeur réel
+
+| Interface | Adresse IPv4 |
 |---|---|
-| Lecture du routeur | Cat8000V |
-| Interfaces initiales | 4 interfaces |
-| Première création | HTTP 201 simulé |
-| Deuxième création | HTTP 204 simulé |
-| Vérification IPv4 | Adresse conforme |
-| Lecture NETCONF | XML adapté et cohérent |
-| Suppression | HTTP 204 simulé |
-| Vérification après suppression | Loopback190 absente |
-| Deuxième suppression | Aucune erreur |
-| Exécution sans argument | Quatre actions exécutées correctement |
+| GigabitEthernet1 | 10.10.20.48 |
+| GigabitEthernet2 | Non attribuée |
+| GigabitEthernet3 | Non attribuée |
+| Loopback0 | 10.0.0.1 |
+| Loopback10 | Non attribuée |
+| Loopback109 | 10.255.255.9 |
+| VirtualPortGroup0 | 192.168.1.1 |
 
-La comparaison des interfaces avant la création et après la suppression confirme que les quatre interfaces initiales sont conservées dans la simulation.
+Après la création de Loopback190, le routeur contient une interface supplémentaire.
 
-## 3.8. Captures et preuves
+La comparaison des interfaces avant la création et après la suppression confirme que les sept interfaces initiales sont toujours présentes.
+
+Les paramètres affichés de GigabitEthernet1 sont restés inchangés.
+
+#### Test d'exécution automatique
+
+La commande suivante a été exécutée avec succès en mode réel :
+
+```cmd
+python routeur.py
+```
+
+Elle permet d'enchaîner automatiquement la lecture des interfaces, la création de Loopback190, la vérification RESTCONF et la lecture NETCONF.
+
+### 3.8. Captures et preuves
+
+#### Diagnostics des difficultés initiales
 
 | Capture | Description |
 |---|---|
 | `captures/niveau3/N3_01_Reservation_Catalyst8000v.PNG` | Réservation de la sandbox |
-| `captures/niveau3/N3_02_Diagnostic_Connexion_Catalyst8000v.PNG` | Diagnostic des connexions RESTCONF et NETCONF |
+| `captures/niveau3/N3_02_Diagnostic_Connexion_Catalyst8000v.PNG` | Diagnostic RESTCONF et NETCONF |
 | `captures/niveau3/N3_03_Postman_RESTCONF_Hostname_404.PNG` | Erreur RESTCONF lors de la lecture du nom |
 | `captures/niveau3/N3_04_Postman_RESTCONF_Interfaces_404.PNG` | Erreur RESTCONF lors de la lecture des interfaces |
 | `captures/niveau3/N3_05_WebUI_Authentification_Refusee.PNG` | Refus de l'authentification WebUI |
 | `captures/niveau3/N3_06_SSH_Authentification_Refusee.PNG` | Échec de l'authentification SSH |
+
+#### Tests en Plan B
+
+| Capture | Description |
+|---|---|
 | `captures/niveau3/N3_07_Lecture_Interfaces_Avant_Creation.PNG` | Lecture initiale en Plan B |
 | `captures/niveau3/N3_08_Creation_Loopback190.PNG` | Première création simulée |
-| `captures/niveau3/N3_09_Deuxieme_Creation_Idempotence.PNG` | Test d'idempotence de PUT |
+| `captures/niveau3/N3_09_Deuxieme_Creation_Idempotence.PNG` | Test d'idempotence simulé |
 | `captures/niveau3/N3_10_Verification_Loopback190.PNG` | Vérification de l'adresse IPv4 |
 | `captures/niveau3/N3_11_Lecture_NETCONF_XML.PNG` | Lecture XML en Plan B |
 | `captures/niveau3/N3_12_Suppression_Loopback190.PNG` | Suppression simulée |
 | `captures/niveau3/N3_13_Verification_Apres_Suppression.PNG` | Vérification finale et deuxième suppression |
-| `captures/niveau3/N3_14_Execution_Automatique.PNG` | Exécution automatique des quatre actions |
+| `captures/niveau3/N3_14_Execution_Automatique.PNG` | Exécution automatique en Plan B |
 
-## 3.9. Conclusion
+#### Tests en mode réel
 
-Ce niveau nous a permis de mettre en œuvre les principes de configuration automatisée d'un routeur IOS XE à travers RESTCONF et NETCONF, ainsi que de comprendre l'utilisation des modèles YANG.
+| Capture | Description |
+|---|---|
+| `captures/niveau3/N3_15_SSH_Connexion_Mode_Reel.PNG` | Connexion SSH réussie |
+| `captures/niveau3/N3_16_RESTCONF_Lecture_Mode_Reel.PNG` | Lecture réelle des interfaces |
+| `captures/niveau3/N3_17_RESTCONF_Creation_Mode_Reel.PNG` | Création de Loopback190, HTTP 201 |
+| `captures/niveau3/N3_18_RESTCONF_Idempotence_Mode_Reel.PNG` | Deuxième création, HTTP 204 |
+| `captures/niveau3/N3_19_RESTCONF_Verification_Mode_Reel.PNG` | Vérification RESTCONF |
+| `captures/niveau3/N3_20_NETCONF_XML_Mode_Reel.PNG` | Réponse XML réelle obtenue avec NETCONF |
+| `captures/niveau3/N3_21_SSH_Verification_Running_Config.PNG` | Vérification de la configuration active |
+| `captures/niveau3/N3_22_RESTCONF_Suppression_Mode_Reel.PNG` | Suppression et vérification de l'absence de Loopback190 |
+| `captures/niveau3/N3_24_Execution_Automatique_Mode_Reel.PNG` | Exécution automatique en mode réel |
 
-Les cinq actions du script ont été testées avec succès en Plan B. Nous avons également vérifié l'idempotence de PUT, la cohérence des représentations JSON et XML et la conservation des interfaces initiales dans la simulation.
+### 3.9. Conclusion
 
-En raison des difficultés d'accès à la sandbox, les opérations réelles de configuration et la vérification SSH n'ont pas pu être validées. La simulation locale constitue une solution complémentaire dont l'acceptation pour les opérations d'écriture RESTCONF reste à confirmer auprès du professeur.
+Ce niveau nous a permis de mettre en œuvre les principes de configuration automatisée d'un routeur IOS XE à travers RESTCONF et NETCONF, ainsi que de comprendre l'utilisation des modèles de données YANG.
 
+Les cinq actions du script ont été testées avec succès en Plan B, puis en mode réel sur la sandbox On-Demand.
+
+Nous avons vérifié l'idempotence de PUT, la cohérence des représentations JSON et XML, la présence de la configuration dans IOS XE et la conservation des interfaces initiales après la suppression de notre Loopback.
+
+Le recours temporaire au Plan B nous a permis de poursuivre le développement malgré les difficultés techniques initiales. Le rétablissement de la connexion VPN a ensuite permis de valider les opérations sur un routeur réel.
+
+L'ensemble des résultats, des difficultés rencontrées et des preuves expérimentales est documenté afin de garantir la traçabilité des manipulations.
+---
+
+## Niveau 4 : Datacenter SDN avec ACI
+
+### 4.1. Objectif
+
+L'objectif de ce niveau est d'automatiser le déploiement du réseau d'une application dans un datacenter Cisco ACI à travers l'API REST du contrôleur APIC.
+
+Dans le contexte du projet Atlas Distribution, nous devons déployer l'architecture réseau d'une boutique en ligne composée de serveurs web et d'une base de données PostgreSQL.
+
+Nous avons développé le script `datacenter.py`, permettant de créer l'ensemble des objets nécessaires en une seule requête POST, de vérifier leur présence et de supprimer le tenant de l'étudiant.
+
+### 4.2. Réponses aux questions
+
+#### Question 1 : Lancez deployer deux fois : que se passe-t-il ? Pourquoi est-ce une qualité ?
+
+Nous avons exécuté deux fois la commande suivante :
+
+```cmd
+python datacenter.py deployer
+```
+
+Les deux exécutions ont retourné le code HTTP 200 OK.
+
+| Exécution | Résultat |
+|---|---|
+| Premier déploiement | Application du modèle du tenant Atlas-E90 |
+| Deuxième déploiement | Réapplication du même modèle |
+| Vérification | Les cinq objets attendus sont présents, sans doublon observé |
+
+Les objets ACI sont identifiés par leurs noms et leur position dans l'arborescence du modèle de données.
+
+Lorsque le même modèle est envoyé une deuxième fois, l'APIC retrouve les objets existants et applique la configuration demandée.
+
+Le déploiement présente donc un comportement idempotent pour les objets vérifiés.
+
+Cette propriété est importante en production, car elle permet de relancer une automatisation sans créer de ressources supplémentaires ni provoquer de modifications inutiles lorsque la configuration est déjà conforme.
+
+Il convient de préciser que la méthode HTTP POST n'est pas intrinsèquement idempotente. Dans notre cas, ce comportement résulte du modèle de configuration et du fonctionnement de l'API Cisco APIC.
+
+#### Question 2 : Quel EPG fournit le contrat, lequel le consomme ? Que se passe-t-il pour un flux HTTP de web vers db ?
+
+Dans notre architecture :
+
+- L'EPG `db` fournit le contrat `web-vers-db` à travers la relation `fvRsProv`.
+- L'EPG `web` consomme le contrat `web-vers-db` à travers la relation `fvRsCons`.
+
+Le contrat utilise le filtre `postgresql`, qui autorise le protocole TCP sur le port de destination 5432.
+
+| Flux | Port de destination | Résultat attendu |
+|---|---|---|
+| PostgreSQL de web vers db | TCP 5432 | Autorisé |
+| HTTP de web vers db | TCP 80 | Bloqué |
+| HTTPS de web vers db | TCP 443 | Bloqué |
+| SSH de web vers db | TCP 22 | Bloqué |
+
+Par défaut, dans le modèle de politique ACI considéré, les communications entre deux EPG sont bloquées lorsqu'aucun contrat applicable ne les autorise.
+
+Le flux HTTP de web vers db est donc bloqué, car le port TCP 80 ne correspond pas au filtre PostgreSQL configuré.
+
+Cette politique permet de limiter les communications entre les serveurs web et les serveurs de base de données aux services nécessaires.
+
+Ces résultats correspondent à la politique configurée. Aucun test de trafic réel entre serveurs applicatifs n'a été effectué.
+
+#### Question 3 : Ouvrez l'interface web de l'APIC et retrouvez votre tenant : quel lien voyez-vous entre l'objet de l'interface et votre JSON ?
+
+Après le déploiement du tenant Atlas-E90, nous avons ouvert l'interface graphique de Cisco APIC afin de vérifier les objets créés.
+
+Nous avons constaté que les objets affichés dans l'interface correspondent directement aux classes et aux attributs définis dans notre modèle JSON.
+
+| Classe JSON | Objet dans l'interface APIC | Nom ou valeur |
+|---|---|---|
+| fvTenant | Tenant | Atlas-E90 |
+| fvCtx | VRF | vrf-prod |
+| fvBD | Bridge Domain | bd-boutique |
+| fvSubnet | Subnet | 10.190.1.1/24 |
+| fvAp | Application Profile | boutique |
+| fvAEPg | Endpoint Group | web |
+| fvAEPg | Endpoint Group | db |
+| vzBrCP | Contract | web-vers-db |
+| vzSubj | Contract Subject | sql |
+| vzFilter | Filter | postgresql |
+| vzEntry | Filter Entry | tcp-5432 |
+
+Les attributs définissent les propriétés de chaque objet, tandis que la clé `children` représente les objets enfants.
+
+Les relations entre objets sont également représentées dans le JSON :
+
+| Classe de relation | Fonction |
+|---|---|
+| fvRsCtx | Association du Bridge Domain à la VRF |
+| fvRsBd | Association d'un EPG au Bridge Domain |
+| fvRsCons | Association de l'EPG consommateur au contrat |
+| fvRsProv | Association de l'EPG fournisseur au contrat |
+| vzRsSubjFiltAtt | Association du sujet du contrat au filtre |
+
+L'interface graphique APIC et l'API REST permettent donc de consulter et de manipuler le même modèle d'objets.
+
+Nous avons également vérifié dans l'interface graphique le sous-réseau 10.190.1.1/24 ainsi que le filtre PostgreSQL utilisant TCP sur le port 5432.
+
+#### Question 4 : Comparez avec le niveau 3 : ici, on décrit une intention ou on configure des équipements ?
+
+Au niveau 3, nous avons configuré directement une interface Loopback sur un routeur IOS XE en utilisant RESTCONF et les modèles YANG.
+
+Au niveau 4, nous décrivons une intention réseau à travers le modèle d'objets Cisco ACI.
+
+Nous définissons les groupes de serveurs, leur environnement réseau et les communications autorisées entre eux. Le contrôleur APIC se charge de traduire cette politique en configuration applicable à l'infrastructure ACI.
+
+| Critère | Niveau 3 : IOS XE | Niveau 4 : Cisco ACI |
+|---|---|---|
+| Cible | Routeur individuel | Contrôleur APIC |
+| Approche | Configuration d'un équipement | Définition d'une politique réseau |
+| Modèle de données | YANG | Modèle d'objets ACI |
+| Ressource configurée | Interface Loopback | Architecture d'une application |
+| API | RESTCONF et NETCONF | API REST APIC |
+| Abstraction | Équipement | Infrastructure et services |
+
+L'approche Cisco ACI permet de centraliser les politiques réseau et de décrire le résultat souhaité sans configurer manuellement chaque équipement de l'infrastructure.
+
+Cette approche correspond aux principes du Software-Defined Networking (SDN).
+
+### 4.3. Architecture du tenant
+
+Les paramètres du tenant sont calculés automatiquement à partir du code étudiant E90.
+
+| Objet | Nom ou valeur | Rôle |
+|---|---|---|
+| Tenant | Atlas-E90 | Isolation logique de l'environnement |
+| VRF | vrf-prod | Contexte de routage |
+| Bridge Domain | bd-boutique | Domaine réseau de niveau 2 |
+| Subnet | 10.190.1.1/24 | Passerelle du sous-réseau |
+| Application Profile | boutique | Regroupement des EPG |
+| EPG | web | Groupe des serveurs web |
+| EPG | db | Groupe des serveurs de base de données |
+| Contrat | web-vers-db | Politique de communication |
+| Sujet | sql | Association du contrat au filtre |
+| Filtre | postgresql | Définition du trafic autorisé |
+| Entrée du filtre | tcp-5432 | Autorisation du port TCP 5432 |
+
+L'arborescence logique du tenant est la suivante :
+
+```text
+Atlas-E90
+|
+|-- VRF : vrf-prod
+|
+|-- Bridge Domain : bd-boutique
+|   |-- Relation vers vrf-prod
+|   |-- Subnet : 10.190.1.1/24
+|
+|-- Application Profile : boutique
+|   |-- EPG : web
+|   |   |-- Relation vers bd-boutique
+|   |   |-- Consommateur : web-vers-db
+|   |
+|   |-- EPG : db
+|       |-- Relation vers bd-boutique
+|       |-- Fournisseur : web-vers-db
+|
+|-- Contrat : web-vers-db
+|   |-- Sujet : sql
+|       |-- Relation vers postgresql
+|
+|-- Filtre : postgresql
+    |-- Entree : tcp-5432
+```
+
+### 4.4. Exploration de l'API avec Postman
+
+Avant le développement du script Python, nous avons testé les requêtes du dossier APIC de la collection Postman fournie.
+
+| Requête | Méthode | Ressource | Code HTTP | Temps de réponse |
+|---|---|---|---|---|
+| Authentification | POST | /api/aaaLogin.json | 200 | 1,50 s |
+| Liste des tenants | GET | /api/class/fvTenant.json | 200 | 765 ms |
+| Création du tenant | POST | /api/mo/uni.json | 200 | 867 ms |
+| Vérification du tenant | GET | /api/mo/uni/tn-Atlas-E90.json | 200 | 803 ms |
+
+La requête d'authentification permet d'obtenir un jeton de session utilisé dans le cookie `APIC-cookie`.
+
+La première consultation a retourné 23 tenants. Le tenant Atlas-E90 était absent avant sa création.
+
+Nous avons ensuite envoyé le modèle JSON complet dans une seule requête POST.
+
+La réponse de création contenait les champs suivants :
+
+```json
+{
+    "totalCount": "0",
+    "imdata": []
+}
+```
+
+Le code HTTP 200 indique que la requête a été traitée avec succès.
+
+La présence effective des objets a ensuite été confirmée par une requête GET et par la consultation de l'interface graphique APIC.
+
+### 4.5. Développement du script datacenter.py
+
+Le script utilise les bibliothèques Python `requests` et `argparse`, ainsi que les fonctions communes fournies dans `commun.py`.
+
+Il définit les six fonctions principales demandées.
+
+| Fonction | Rôle |
+|---|---|
+| connexion() | Authentification et création d'une session APIC |
+| lister_tenants(s) | Consultation des tenants existants |
+| modele_tenant() | Construction du dictionnaire JSON complet |
+| deployer(s) | Déploiement du tenant en une seule requête POST |
+| verifier(s) | Lecture et vérification des objets attendus |
+| supprimer(s) | Suppression du tenant de l'étudiant |
+
+La fonction `connexion()` utilise une instance de `requests.Session()` afin de conserver les informations d'authentification entre les différentes requêtes.
+
+Le modèle JSON est construit dynamiquement à partir du code étudiant.
+
+Les opérations de configuration sont limitées au tenant Atlas-E90.
+
+Les commandes disponibles sont :
+
+```cmd
+python datacenter.py lister
+python datacenter.py deployer
+python datacenter.py verifier
+python datacenter.py supprimer
+```
+
+Sans argument, le script enchaîne automatiquement les trois premières actions :
+
+```cmd
+python datacenter.py
+```
+
+### 4.6. Résultats obtenus en mode réel
+
+Les tests ont été effectués sur la sandbox Cisco APIC.
+
+#### Vérification des objets déployés
+
+La requête de vérification utilise les paramètres suivants :
+
+```text
+query-target=subtree
+target-subtree-class=fvCtx,fvBD,fvAEPg,vzBrCP
+```
+
+Les cinq objets attendus ont été retrouvés.
+
+| Classe | Nom | Résultat |
+|---|---|---|
+| fvCtx | vrf-prod | Présent |
+| fvBD | bd-boutique | Présent |
+| fvAEPg | web | Présent |
+| fvAEPg | db | Présent |
+| vzBrCP | web-vers-db | Présent |
+
+Le nombre de cinq objets correspond aux classes sélectionnées dans la requête de vérification. Il ne représente pas le nombre total d'objets constituant le tenant.
+
+Les autres éléments, notamment le sous-réseau et le filtre PostgreSQL, ont également été vérifiés dans l'interface graphique APIC.
+
+#### Résultats des actions Python
+
+| Test | Résultat observé |
+|---|---|
+| Authentification | HTTP 200 |
+| Liste des tenants après création | 24 tenants |
+| Déploiement | HTTP 200 |
+| Vérification | 5 objets attendus présents |
+| Deuxième déploiement | HTTP 200 |
+| Vérification après deuxième déploiement | 5 objets attendus présents |
+| Suppression | HTTP 200 |
+| Liste après suppression | 23 tenants |
+| Vérification de l'absence du tenant | Atlas-E90 absent |
+| Exécution automatique | Réussie |
+
+Les opérations de suppression et de redéploiement ont été réalisées afin de vérifier la capacité du script à recréer l'environnement réseau de l'étudiant.
+
+Les autres tenants n'ont pas été ciblés par les opérations de configuration.
+
+### 4.7. Résultats obtenus en mode Plan B
+
+Le mode Plan B exploite les réponses enregistrées fournies dans le dossier `planb` :
+
+- `aci_login.json`
+- `aci_tenants.json`
+- `aci_tenant_contenu.json`
+
+Une simulation locale persistante permet de représenter la présence ou l'absence du tenant Atlas-E90.
+
+L'état simulé est conservé dans le fichier `.aci_simulation_E90.json`, exclu du suivi Git.
+
+L'exécution automatique en Plan B a donné les résultats suivants :
+
+| Test | Résultat |
+|---|---|
+| Authentification | Simulée |
+| Liste initiale | 5 tenants de référence |
+| Déploiement | HTTP 200 simulé |
+| Vérification | 5 objets attendus présents dans les données simulées |
+| Exécution automatique | Réussie |
+
+Les données enregistrées sont adaptées au code étudiant E90 sans modifier les fichiers originaux fournis.
+
+Cette simulation permet de tester l'enchaînement des opérations hors connexion. Elle ne constitue pas une preuve de modification réelle de l'APIC ni une validation exhaustive de toutes les politiques ACI.
+
+### 4.8. Captures et preuves expérimentales
+
+#### Manipulations avec Postman
+
+| Capture | Description |
+|---|---|
+| `captures/niveau4/N4_01_Postman_Authentification_APIC.PNG` | Authentification auprès de l'APIC |
+| `captures/niveau4/N4_02_Postman_Liste_Tenants.PNG` | Consultation des tenants |
+| `captures/niveau4/N4_03_Postman_Creation_Tenant.PNG` | Création du tenant Atlas-E90 |
+| `captures/niveau4/N4_04_Postman_Verification_Tenant.PNG` | Vérification des cinq objets attendus |
+
+#### Vérifications dans l'interface graphique APIC
+
+| Capture | Description |
+|---|---|
+| `captures/niveau4/N4_05_APIC_Architecture_Tenant.PNG` | Architecture du tenant Atlas-E90 |
+| `captures/niveau4/N4_06_APIC_Filtre_PostgreSQL.PNG` | Vérification du filtre TCP 5432 |
+| `captures/niveau4/N4_07_APIC_Verification_Subnet.PNG` | Vérification du sous-réseau 10.190.1.1/24 |
+
+#### Tests du script Python
+
+| Capture | Description |
+|---|---|
+| `captures/niveau4/N4_08_Python_Liste_Tenants.PNG` | Liste des tenants |
+| `captures/niveau4/N4_09_Python_Deploiement_Tenant.PNG` | Déploiement automatisé |
+| `captures/niveau4/N4_10_Python_Verification_Tenant.PNG` | Vérification des objets |
+| `captures/niveau4/N4_11_Python_Test_Idempotence.PNG` | Deuxième déploiement et vérification |
+| `captures/niveau4/N4_12_Python_Suppression_Tenant.PNG` | Suppression du tenant |
+| `captures/niveau4/N4_13_Python_Execution_Automatique.PNG` | Exécution automatique en mode réel |
+| `captures/niveau4/N4_14_Python_Execution_Plan_B.PNG` | Exécution automatique en Plan B |
+| `captures/niveau4/N4_15_Python_Suppression_Redeploiement.PNG` | Suppression, redéploiement et vérification du tenant en mode réel |
+| `captures/niveau4/N4_16_APIC_Tenant_Recree.PNG` | Confirmation graphique du tenant recréé dans APIC |
+
+### 4.9. Conclusion
+
+Ce niveau nous a permis de mettre en œuvre les principes du SDN dans un datacenter Cisco ACI.
+
+Nous avons construit un modèle JSON décrivant l'ensemble de l'architecture réseau d'une boutique en ligne, puis déployé cette architecture à travers une seule requête POST adressée au contrôleur APIC.
+
+Nous avons également vérifié les objets créés, le comportement idempotent du déploiement et la possibilité de supprimer puis de recréer notre tenant.
+
+Les tests en mode réel ont confirmé le fonctionnement des opérations principales du script. Le mode Plan B permet de poursuivre les tests en cas d'indisponibilité de la sandbox.
+
+Cette approche illustre les avantages de la centralisation des politiques réseau, de l'automatisation et de la programmation des infrastructures à travers des API.
+
+Les fonctions développées seront réutilisées au niveau 5 afin d'intégrer le datacenter dans un outil unique d'orchestration.
