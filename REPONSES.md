@@ -271,3 +271,253 @@ Ce niveau nous a permis d'automatiser les opérations précédemment réalisées
 Les tests réalisés ont confirmé son fonctionnement en mode réel et en mode Plan B, ainsi que sa capacité à gérer les erreurs de manière explicite.
 
 Les fonctions `jeton()`, `lire()` et `equipements()` pourront être réutilisées dans les niveaux suivants du projet.
+
+---
+
+## Niveau 2 : Superviser le campus
+
+### 2.1. Objectif
+
+L'objectif de ce niveau est d'automatiser la supervision du campus Atlas Distribution à partir des données fournies par Cisco Catalyst Center.
+
+Nous avons développé le script `sante.py`, qui réutilise les fonctions `jeton()`, `lire()` et `equipements()` du niveau 1 afin de récupérer les indicateurs de santé du réseau, les informations relatives aux clients et les incidents.
+
+Le programme analyse les données collectées, détecte les situations nécessitant une intervention et génère automatiquement un rapport de supervision au format Markdown nommé `rapport_sante.md`.
+
+### 2.2. Réponses aux questions
+
+#### Question 1 : Les trois ressources renvoient-elles la même structure JSON ? Laquelle est la plus difficile à lire, et pourquoi ?
+
+Les trois ressources renvoient des réponses au format JSON contenant une clé `response`. Cependant, les structures internes des données sont différentes.
+
+| Ressource | Structure et champs exploités |
+|---|---|
+| Santé du réseau | Liste de mesures contenant notamment `healthScore`, `totalCount`, `goodCount`, `fairCount` et `badCount`. |
+| Santé des clients | Liste de sites contenant une liste imbriquée `scoreDetail`, dans laquelle se trouvent les catégories de clients, leurs nombres et leurs scores. |
+| Incidents | Liste d'incidents contenant notamment les champs `name`, `status` et `priority`. |
+
+La réponse relative à la santé des clients est la plus complexe à exploiter, car elle contient plusieurs niveaux d'imbrication.
+
+Pour récupérer les informations souhaitées, nous devons parcourir la liste `response`, sélectionner le site `global`, puis parcourir la liste `scoreDetail`.
+
+Le type de client est identifié à partir du champ `scoreCategory.value`, qui peut prendre les valeurs `ALL`, `WIRED` ou `WIRELESS`.
+
+Les champs `clientCount` et `scoreValue` permettent ensuite de récupérer respectivement le nombre de clients et leur score de santé.
+
+Un score de -1 signifie qu'aucun client n'est présent. Notre programme traite ce cas particulier en affichant « Aucun client ».
+
+Nous avons également constaté une différence entre les réponses réelles et les fichiers du Plan B concernant les équipements sans score de santé. La réponse réelle utilise le champ `noHealthCount`, tandis que le fichier du Plan B utilise `unmonCount`. Notre programme prend en charge les deux structures.
+
+#### Question 2 : Votre rapport compte combien de requêtes ? Comment le rendre plus rapide s'il fallait le lancer toutes les 5 minutes ?
+
+En mode réel, la génération d'un rapport nécessite cinq requêtes HTTP.
+
+| N° | Méthode | Ressource | Objectif |
+|---|---|---|---|
+| 1 | POST | `/dna/system/api/v1/auth/token` | Obtention du jeton d'authentification |
+| 2 | GET | `/dna/intent/api/v1/network-device` | Récupération des équipements |
+| 3 | GET | `/dna/intent/api/v1/network-health` | Récupération de la santé du réseau |
+| 4 | GET | `/dna/intent/api/v1/client-health` | Récupération de la santé des clients |
+| 5 | GET | `/dna/intent/api/v1/issues` | Récupération des incidents |
+
+Le programme effectue donc une requête POST et quatre requêtes GET.
+
+Pour améliorer les performances dans le cadre d'une exécution toutes les cinq minutes, plusieurs optimisations sont envisageables :
+
+- Réutiliser le jeton d'authentification tant qu'il reste valide, afin d'éviter une nouvelle authentification à chaque exécution.
+- Utiliser une session HTTP persistante avec `requests.Session()` pour réutiliser les connexions.
+- Exécuter les quatre requêtes GET en parallèle après l'obtention du jeton, puisqu'elles sont indépendantes.
+- Mettre en cache l'inventaire des équipements lorsque celui-ci ne change pas fréquemment.
+- Planifier l'exécution automatique du programme toutes les cinq minutes.
+
+Ces optimisations permettraient de réduire le temps de génération du rapport ainsi que la charge imposée au contrôleur.
+
+En mode Plan B, aucune requête HTTP n'est nécessaire, puisque les données sont récupérées à partir des fichiers JSON locaux.
+
+#### Question 3 : Comparez avec la supervision SNMP : qu'apporte un contrôleur comme Catalyst Center ?
+
+La supervision SNMP traditionnelle repose principalement sur l'interrogation des équipements réseau afin de récupérer des informations telles que l'état des interfaces, l'utilisation du processeur, la mémoire et les compteurs de trafic.
+
+Catalyst Center propose une approche centralisée de la supervision, en regroupant les informations provenant des différents équipements et en les exposant à travers des API REST.
+
+| Critère | Supervision SNMP | Cisco Catalyst Center |
+|---|---|---|
+| Accès aux données | Interrogation des agents SNMP | Interrogation centralisée du contrôleur |
+| Identification des données | OID et MIB | Ressources API et champs JSON |
+| Santé du réseau | Calcul à partir des métriques collectées | Indicateurs de santé consolidés |
+| Supervision des clients | Dépend des équipements et des MIB disponibles | Indicateurs dédiés aux clients filaires et sans fil |
+| Gestion des incidents | Détection et corrélation par l'outil de supervision | Incidents centralisés et classés par priorité |
+| Automatisation | Possible avec des bibliothèques SNMP | Intégration avec des API REST et des scripts Python |
+
+Catalyst Center facilite ainsi la supervision globale du campus, la corrélation des événements et l'automatisation de la production des rapports.
+
+Il ne remplace pas nécessairement SNMP, mais fournit une couche supplémentaire de centralisation, d'analyse et d'automatisation.
+
+### 2.3. Exploration des API avec Postman
+
+Avant le développement du script Python, nous avons interrogé les trois ressources demandées à l'aide de Postman.
+
+| Requête | Code HTTP | Temps de réponse | Tests réussis |
+|---|---|---|---|
+| Santé du réseau | 200 OK | 206 ms | 1/1 |
+| Santé des clients | 200 OK | 990 ms | 1/1 |
+| Incidents | 200 OK | 586 ms | 1/1 |
+
+Ces manipulations nous ont permis d'identifier les structures JSON et les champs nécessaires à la génération du rapport.
+
+### 2.4. Développement du script de supervision
+
+Le script `sante.py` repose sur la réutilisation des fonctions développées au niveau 1 et sur plusieurs fonctions dédiées à la supervision.
+
+| Fonction | Rôle |
+|---|---|
+| `jeton()` | Obtention du jeton d'authentification |
+| `lire()` | Interrogation des ressources API ou lecture des fichiers du Plan B |
+| `equipements()` | Récupération de l'inventaire réseau |
+| `sante_reseau()` | Récupération des indicateurs de santé du réseau |
+| `sante_clients()` | Récupération des indicateurs de santé des clients |
+| `incidents()` | Récupération des incidents |
+| `analyser_clients()` | Extraction des informations relatives aux catégories de clients |
+| `incidents_ouverts()` | Filtrage des incidents actifs et tri par priorité |
+| `generer_alertes()` | Détection des situations nécessitant une intervention |
+| `generer_rapport()` | Construction du rapport Markdown |
+| `main()` | Exécution générale du programme |
+
+Le seuil de santé est défini par la constante suivante :
+
+```python
+SEUIL_SANTE = 80
+```
+
+Le programme déclenche une alerte dans les trois situations suivantes :
+
+- Le score de santé du réseau est strictement inférieur au seuil configuré.
+- Au moins un équipement est injoignable.
+- Au moins un incident actif possède une priorité P1 ou P2.
+
+Le rapport généré contient quatre parties : alertes, équipements, clients et incidents ouverts.
+
+### 2.5. Résultats obtenus en mode réel
+
+L'exécution du script sur la sandbox réelle de Cisco Catalyst Center a permis d'obtenir les résultats suivants :
+
+| Indicateur | Résultat |
+|---|---|
+| Score global du réseau | 100/100 |
+| Nombre total d'équipements | 4 |
+| Équipements en bonne santé | 4 |
+| Équipements en santé moyenne | 0 |
+| Équipements en mauvaise santé | 0 |
+| Équipements injoignables | 0 |
+| Nombre total de clients | 0 |
+| Clients filaires | 0 |
+| Clients sans fil | 0 |
+| Incidents ouverts | 0 |
+| Alertes déclenchées | 0 |
+
+Les quatre équipements `sw1`, `sw2`, `sw3` et `sw4` sont joignables.
+
+Aucune alerte n'a été déclenchée, car le score du réseau est supérieur au seuil de 80, aucun équipement n'est injoignable et aucun incident ouvert n'a été détecté.
+
+Le rapport `rapport_sante.md` a été généré avec succès et son affichage a été vérifié dans l'aperçu Markdown de Visual Studio Code.
+
+### 2.6. Résultats obtenus en mode Plan B
+
+Afin de vérifier le fonctionnement des mécanismes d'alerte, nous avons exécuté le programme avec les données enregistrées dans le dossier `planb`.
+
+| Indicateur | Mode réel | Plan B |
+|---|---|---|
+| Score global du réseau | 100 | 75 |
+| Nombre d'équipements | 4 | 5 |
+| Équipements en bonne santé | 4 | 3 |
+| Équipements en santé moyenne | 0 | 1 |
+| Équipements en mauvaise santé | 0 | 1 |
+| Équipements injoignables | 0 | 1 |
+| Nombre total de clients | 0 | 57 |
+| Clients filaires | 0 | 18 |
+| Clients sans fil | 0 | 39 |
+| Incidents ouverts | 0 | 3 |
+| Incidents actifs P1 ou P2 | 0 | 2 |
+| Alertes déclenchées | 0 | 3 |
+
+Les trois conditions d'alerte ont été déclenchées avec succès :
+
+- Santé du réseau à 75, sous le seuil de 80.
+- Équipements injoignables : atlas-acc-02.
+- 2 incident(s) actif(s) de priorité P1 ou P2.
+
+Les résultats relatifs à la santé des clients sont les suivants :
+
+| Type de clients | Nombre | Score de santé |
+|---|---|---|
+| Tous les clients | 57 | 86/100 |
+| Clients filaires | 18 | 100/100 |
+| Clients sans fil | 39 | 79/100 |
+
+Les incidents ouverts ont été correctement filtrés et triés par priorité.
+
+| Priorité | Incident | État |
+|---|---|---|
+| P1 | Network Device 10.10.20.82 Is Unreachable From Controller | active |
+| P2 | Interface GigabitEthernet1/0/24 is down on atlas-acc-01 | active |
+| P3 | High CPU utilization on atlas-wlc-01 | active |
+
+L'incident résolu présent dans le fichier JSON a été exclu du rapport.
+
+### 2.7. Test avec un seuil de santé de 100
+
+Conformément à l'énoncé, nous avons temporairement modifié la constante du seuil de santé :
+
+```python
+SEUIL_SANTE = 100
+```
+
+Le test a été réalisé en mode Plan B, car le score de santé observé sur la sandbox réelle était égal à 100. Avec une condition strictement inférieure au seuil, ce score réel ne permettait pas de déclencher l'alerte attendue.
+
+| Paramètre | Valeur |
+|---|---|
+| Mode d'exécution | Plan B |
+| Score du réseau | 75 |
+| Seuil configuré | 100 |
+| Alerte de santé | Déclenchée |
+
+Le message obtenu est :
+
+```text
+Santé du réseau à 75, sous le seuil de 100
+```
+
+Les deux autres alertes restent présentes, ce qui confirme que la modification du seuil n'affecte pas les autres mécanismes de détection.
+
+Le second rapport a été sauvegardé dans le fichier `captures/niveau2/rapport_sante_seuil100.md`.
+
+### 2.8. Captures et preuves expérimentales
+
+| Figure | Description | Fichier |
+|---|---|---|
+| 2.1 | Interrogation de la santé du réseau avec Postman | `captures/niveau2/N2_01_Postman_Sante_Reseau.PNG` |
+| 2.2 | Interrogation de la santé des clients avec Postman | `captures/niveau2/N2_02_Postman_Sante_Clients.PNG` |
+| 2.3 | Interrogation des incidents avec Postman | `captures/niveau2/N2_03_Postman_Incidents.PNG` |
+| 2.4 | Exécution du script en mode réel | `captures/niveau2/N2_04_Supervision_Mode_Reel.PNG` |
+| 2.5 | Affichage du rapport réel dans VS Code | `captures/niveau2/N2_05_Rapport_Sante_Mode_Reel.PNG` |
+| 2.6 | Exécution du script en mode Plan B | `captures/niveau2/N2_06_Supervision_Plan_B.PNG` |
+| 2.7 | Affichage du rapport en mode Plan B | `captures/niveau2/N2_07_Rapport_Sante_Plan_B.PNG` |
+| 2.8 | Validation de l'alerte avec le seuil de 100 | `captures/niveau2/N2_08_Test_Seuil_100.PNG` |
+
+Les rapports expérimentaux ont également été conservés.
+
+| Fichier | Description |
+|---|---|
+| `captures/niveau2/rapport_sante_reel.md` | Rapport obtenu sur la sandbox réelle avec un seuil de 80 |
+| `captures/niveau2/rapport_sante_planb.md` | Rapport obtenu en mode Plan B avec un seuil de 80 |
+| `captures/niveau2/rapport_sante_seuil100.md` | Second rapport obligatoire obtenu avec un seuil de 100 |
+
+### 2.9. Conclusion
+
+Ce niveau nous a permis de transformer les données fournies par Cisco Catalyst Center en un rapport de supervision exploitable par une équipe réseau.
+
+Le script développé automatise la collecte des informations, l'analyse de la santé du campus, la détection des équipements injoignables et le classement des incidents ouverts par priorité.
+
+Les tests réalisés en mode réel et en mode Plan B ont permis de vérifier le fonctionnement du programme dans différentes situations. Le test complémentaire avec un seuil de 100 a également confirmé le fonctionnement du mécanisme d'alerte relatif au score de santé.
+
+Cette réalisation constitue une étape supplémentaire vers l'automatisation globale des opérations réseau du campus Atlas Distribution.
