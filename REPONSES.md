@@ -1144,3 +1144,223 @@ Les tests en mode réel ont confirmé le fonctionnement des opérations principa
 Cette approche illustre les avantages de la centralisation des politiques réseau, de l'automatisation et de la programmation des infrastructures à travers des API.
 
 Les fonctions développées seront réutilisées au niveau 5 afin d'intégrer le datacenter dans un outil unique d'orchestration.
+--- 
+
+## Niveau 5 : Orchestration globale avec un outil unique
+
+### 5.1. Objectif
+
+L'objectif de ce dernier niveau est de regrouper les fonctionnalités développées dans les niveaux précédents au sein d'un outil unique nommé `atlas.py`.
+
+Nous avons développé un orchestrateur capable de communiquer avec Catalyst Center, IOS XE et Cisco APIC à travers une interface commune en ligne de commande.
+
+### 5.2. Architecture et réutilisation des modules
+
+Le script `atlas.py` importe les quatre modules développés précédemment :
+
+- `inventaire.py` : inventaire des équipements du campus.
+- `sante.py` : supervision et génération du rapport de santé.
+- `routeur.py` : configuration et vérification de la Loopback.
+- `datacenter.py` : déploiement et gestion du tenant ACI.
+
+Le module `commun.py` centralise les paramètres de connexion, le code étudiant, le mode d'exécution et la gestion des principales erreurs de communication.
+
+Cette architecture modulaire permet de réutiliser les fonctions existantes, de limiter la duplication du code et de faciliter la maintenance du projet.
+
+### 5.3. Interface en ligne de commande
+
+Nous avons utilisé la bibliothèque Python `argparse` pour définir les commandes disponibles.
+
+| Commande | Fonction |
+|---|---|
+| `python atlas.py -h` | Afficher l'aide |
+| `python atlas.py inventaire` | Afficher et exporter l'inventaire |
+| `python atlas.py sante` | Générer le rapport de santé |
+| `python atlas.py deployer` | Déployer et vérifier les ressources |
+| `python atlas.py etat` | Afficher l'état des ressources |
+| `python atlas.py nettoyer` | Supprimer les ressources et vérifier leur absence |
+
+### 5.4. Identification des ressources
+
+Les ressources sont déterminées à partir du code étudiant E90.
+
+| Paramètre | Valeur |
+|---|---|
+| Code étudiant | E90 |
+| Interface | Loopback190 |
+| Adresse IPv4 | 10.100.90.1/32 |
+| Tenant ACI | Atlas-E90 |
+| VRF | vrf-prod |
+| Bridge Domain | bd-boutique |
+| Passerelle | 10.190.1.1/24 |
+| Application Profile | boutique |
+| EPG consommateur | web |
+| EPG fournisseur | db |
+| Contrat | web-vers-db |
+| Filtre | postgresql |
+| Port de destination | TCP 5432 |
+
+### 5.5. Fonctionnement du déploiement
+
+La commande `deployer` réalise trois étapes principales :
+
+1. Détection, création ou mise à jour de la Loopback sur le routeur IOS XE.
+2. Détection et déploiement du tenant sur Cisco APIC.
+3. Vérification globale de l'adresse IPv4 de la Loopback et des cinq objets ACI attendus.
+
+La configuration du routeur est réalisée avec RESTCONF. Le modèle ACI est transmis au contrôleur APIC dans une seule requête POST.
+
+Le succès du déploiement est confirmé uniquement lorsque les vérifications implémentées sont satisfaites.
+
+### 5.6. Idempotence du déploiement
+
+L'idempotence désigne la propriété d'une opération qui peut être répétée plusieurs fois tout en conservant le même état final souhaité.
+
+Lors du premier déploiement, la Loopback est créée et le tenant ACI est configuré.
+
+Lors des exécutions suivantes, les ressources existantes sont détectées et la configuration souhaitée est réappliquée.
+
+| Opération | Premier déploiement | Déploiement suivant |
+|---|---|---|
+| RESTCONF PUT | HTTP 201 | HTTP 204 |
+| Loopback190 | Créée | Déjà présente |
+| APIC POST | HTTP 200 | HTTP 200 |
+| Atlas-E90 | Créé | Déjà présent |
+| Objets ACI vérifiés | 5 | 5 |
+| Résultat | Conforme | Conforme |
+
+Les résultats obtenus confirment l'idempotence pour les ressources et les propriétés contrôlées.
+
+### 5.7. Détection et correction d'une erreur logique
+
+Lors du premier test d'idempotence, nous avons constaté que le tenant Atlas-E90 était présent dans la liste retournée par APIC, mais que l'orchestrateur le considérait comme absent.
+
+La fonction initiale comparait directement le nom du tenant à une liste de dictionnaires JSON.
+
+Après inspection de la fonction `lister_tenants()`, nous avons identifié la structure exacte des données retournées.
+
+Nous avons corrigé la fonction `tenant_present()` afin d'extraire l'attribut `name` de chaque objet `fvTenant`.
+
+```python
+def tenant_present(session):
+    tenants = datacenter.lister_tenants(session)
+
+    return any(
+        element["fvTenant"]["attributes"]["name"] == TENANT
+        for element in tenants
+    )
+```
+
+Cette correction permet de détecter correctement le tenant dans les commandes `deployer`, `etat` et `nettoyer`.
+
+Les nouveaux tests en mode réel et en Plan B ont confirmé le bon fonctionnement de cette correction.
+
+### 5.8. Fonctionnement du nettoyage
+
+La commande `nettoyer` supprime exclusivement les ressources associées au code étudiant E90.
+
+Avant chaque suppression, nous vérifions si la ressource concernée existe.
+
+Lorsque la ressource est déjà absente, aucune nouvelle requête DELETE n'est nécessaire.
+
+| Opération | Premier nettoyage | Deuxième nettoyage |
+|---|---|---|
+| Loopback190 | HTTP 204 | Déjà absente |
+| Atlas-E90 | HTTP 200 | Déjà absent |
+| Vérification finale | Ressources absentes | Ressources absentes |
+| Résultat | Réussi | Réussi |
+
+Cette méthode garantit l'idempotence du nettoyage dans les conditions testées et limite les opérations inutiles.
+
+### 5.9. Résultats expérimentaux en mode réel
+
+Les tests ont été réalisés sur les sandboxes Cisco Catalyst Center, Catalyst 8000v On-Demand et Cisco APIC.
+
+| Test | Résultat |
+|---|---|
+| Compilation Python | Réussie |
+| Affichage de l'aide | Cinq commandes disponibles |
+| Inventaire | Quatre équipements joignables |
+| Supervision | Score global de 100/100 |
+| Alertes | Aucune |
+| Incidents ouverts | Aucun |
+| État initial | Ressources absentes |
+| Premier déploiement | Réussi |
+| Idempotence du déploiement | Validée |
+| État après déploiement | Ressources présentes et conformes |
+| Premier nettoyage | Réussi |
+| Idempotence du nettoyage | Validée |
+| État final | Ressources absentes |
+
+Lors du premier nettoyage, le nombre de tenants est passé de 24 à 23. Le deuxième nettoyage a conservé les 23 tenants restants.
+
+Les vérifications finales ont confirmé l'absence de Loopback190 et d'Atlas-E90.
+
+### 5.10. Résultats en Plan B
+
+Le mode Plan B utilise les réponses enregistrées fournies dans le dossier `planb` et les mécanismes de simulation locale développés dans les niveaux précédents.
+
+| Test | Résultat |
+|---|---|
+| Nettoyage initial | Ressources absentes |
+| Premier déploiement | HTTP 201 et HTTP 200 simulés |
+| Déploiement suivant | HTTP 204 et HTTP 200 simulés |
+| Vérification de la Loopback | Adresse conforme |
+| Vérification ACI | Cinq objets attendus |
+| État après déploiement | Ressources présentes |
+| État final | Ressources absentes |
+
+Le nombre de tenants simulés est passé de cinq à six lors du déploiement, puis est revenu à cinq après le nettoyage.
+
+Ces tests permettent de valider l'enchaînement des opérations hors connexion. Ils ne constituent pas des preuves de modification des équipements réels.
+
+### 5.11. Captures et preuves expérimentales
+
+Les captures du niveau 5 sont regroupées dans le dossier `captures/niveau5`.
+
+| Capture | Description |
+|---|---|
+| N5_01 | Aide de l'orchestrateur |
+| N5_02 | Inventaire en mode réel |
+| N5_03 | Supervision en mode réel |
+| N5_04 | État initial en mode réel |
+| N5_05 | Premier déploiement réel |
+| N5_06 | Idempotence du déploiement réel |
+| N5_07 | État après déploiement |
+| N5_08 | Premier nettoyage réel |
+| N5_09 | Idempotence du nettoyage réel |
+| N5_10 | État final réel |
+| N5_11 | Déploiement en Plan B |
+| N5_12 | Idempotence du déploiement en Plan B |
+| N5_13 | État des ressources simulées |
+| N5_14 | Nettoyage en Plan B |
+| N5_15 | Test d'idempotence du nettoyage en Plan B |
+| N5_16 | État final en Plan B |
+
+### 5.12. Limites et précautions
+
+La vérification ACI réalisée par l'orchestrateur contrôle la présence des cinq objets attendus. Elle ne constitue pas une comparaison exhaustive de tous les attributs de la configuration.
+
+En cas d'échec partiel du déploiement, aucun mécanisme automatique de retour arrière n'est implémenté. La commande `nettoyer` permet de supprimer les ressources de l'étudiant.
+
+La sandbox Catalyst 8000v On-Demand a été utilisée comme solution alternative aux difficultés rencontrées avec la sandbox Always-On.
+
+Les identifiants sont conservés dans le fichier `.env`, exclu du suivi Git. Les fichiers générés automatiquement et les fichiers d'état des simulations locales sont également exclus.
+
+### 5.13. Conclusion du niveau 5
+
+Nous avons réalisé un outil d'orchestration unique permettant d'automatiser l'inventaire, la supervision, le déploiement, la vérification et le nettoyage des ressources réseau.
+
+Les tests en mode réel ont confirmé le fonctionnement des cinq commandes ainsi que l'idempotence du déploiement et du nettoyage.
+
+L'architecture modulaire adoptée facilite la réutilisation du code et permet de centraliser les opérations sur les trois environnements Cisco.
+
+## Conclusion générale
+
+À travers ce projet, nous avons mis en pratique les principes de l'automatisation réseau et du Software Defined Networking en exploitant les API de Cisco Catalyst Center, IOS XE et Cisco ACI.
+
+Nous avons progressivement développé des outils Python permettant de passer de la consultation des équipements à l'orchestration de plusieurs infrastructures réseau.
+
+Les difficultés rencontrées lors de l'accès au routeur IOS XE nous ont également permis d'expérimenter des méthodes de diagnostic, de gestion des erreurs et de continuité grâce au Plan B.
+
+La validation finale en mode réel démontre le fonctionnement de notre solution dans les conditions expérimentales étudiées. Ce projet illustre ainsi l'intérêt de la programmabilité réseau pour améliorer la reproductibilité, la supervision et la gestion des configurations.

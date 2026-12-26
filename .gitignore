@@ -1,7 +1,9 @@
 .env
 __pycache__/
+*.pyc
 *.csv
 rapport_sante.md
 venv/
+.venv/
 .routeur_simulation_*.json
 .aci_simulation_*.json

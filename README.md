@@ -20,7 +20,7 @@ Il permet d'automatiser l'inventaire des équipements, la supervision du campus,
 | 2 | Supervision du campus | Réalisé en mode réel et Plan B |
 | 3 | Configuration d'un routeur IOS XE | Réalisé en mode réel sur On-Demand et Plan B |
 | 4 | Automatisation du datacenter ACI | Réalisé en mode réel et Plan B |
-| 5 | Orchestration globale | À réaliser |
+| 5 | Orchestration globale |Réalisé en mode réel et Plan B |
 
 ## Installation
 
@@ -112,6 +112,44 @@ L'architecture déployée contient les éléments suivants :
 | Filtre | postgresql |
 | Protocole | TCP |
 | Port de destination | 5432 |
+### Niveau 5 : Orchestration globale
+
+Le script `atlas.py` centralise les fonctionnalités des quatre modules précédents dans une interface unique en ligne de commande.
+
+```cmd
+python atlas.py -h
+python atlas.py inventaire
+python atlas.py sante
+python atlas.py deployer
+python atlas.py etat
+python atlas.py nettoyer
+```
+
+| Commande | Fonction |
+|---|---|
+| inventaire | Inventaire et export CSV |
+| sante | Supervision et rapport de santé |
+| deployer | Déploiement et vérification des ressources |
+| etat | Consultation de l'état des ressources |
+| nettoyer | Suppression et vérification de l'absence des ressources |
+
+Les commandes de déploiement et de nettoyage sont idempotentes pour les ressources contrôlées.
+
+#### Séquence de démonstration
+
+```cmd
+set "PLAN_B=0"
+python atlas.py etat
+python atlas.py deployer
+python atlas.py deployer
+python atlas.py etat
+python atlas.py nettoyer
+python atlas.py etat
+```
+
+Cette séquence permet de vérifier l'état initial, le déploiement, son idempotence, la conformité des ressources et leur suppression finale.
+
+Le mode réel nécessite un accès fonctionnel aux sandboxes Cisco et une connexion VPN active pour le routeur Catalyst 8000v On-Demand.
 
 ## Mode Plan B
 
@@ -248,6 +286,33 @@ Le filtre PostgreSQL et le sous-réseau ont également été vérifiés dans l'i
 
 Les tests du Plan B constituent une validation complémentaire du fonctionnement hors connexion.
 
+## Validation du niveau 5
+
+L'orchestrateur `atlas.py` a été testé en mode réel et en Plan B.
+
+| Manipulation | Résultat |
+|---|---|
+| Compilation et aide | Réussies |
+| Inventaire du campus | Quatre équipements joignables |
+| Supervision | Score global de 100/100 |
+| Premier déploiement | Réussi |
+| Idempotence du déploiement | Validée |
+| Vérification des ressources | Conforme |
+| Premier nettoyage | Réussi |
+| Idempotence du nettoyage réel | Validée |
+| État final réel | Ressources absentes |
+| Déploiement en Plan B | Réussi |
+| Idempotence du déploiement en Plan B | Validée |
+| État final en Plan B | Ressources absentes |
+
+La détection du tenant existant a été corrigée après inspection de la structure JSON retournée par APIC.
+
+La vérification globale contrôle l'adresse de la Loopback et la présence des cinq objets ACI attendus.
+
+En cas d'échec partiel, le nettoyage doit être déclenché manuellement.
+
+Les fichiers `inventaire.csv` et `rapport_sante.md` sont générés automatiquement lors de l'exécution des scripts. Ils ne sont pas suivis par Git. Les preuves expérimentales sont conservées dans le dossier `captures`.
+
 ## Documentation et preuves
 
 Les réponses aux questions, les résultats des tests et les explications techniques sont regroupés dans `REPONSES.md`.
@@ -261,6 +326,7 @@ Les captures sont classées par niveau dans le dossier `captures`.
 | captures/niveau2 | Supervision et rapports de santé |
 | captures/niveau3 | Diagnostics, tests Plan B et tests réels IOS XE |
 | captures/niveau4 | Déploiement et vérification du datacenter ACI |
+| captures/niveau5 | Orchestration globale, idempotence et nettoyage en mode réel et Plan B |
 
 ## Précautions
 
