@@ -521,3 +521,189 @@ Le script développé automatise la collecte des informations, l'analyse de la s
 Les tests réalisés en mode réel et en mode Plan B ont permis de vérifier le fonctionnement du programme dans différentes situations. Le test complémentaire avec un seuil de 100 a également confirmé le fonctionnement du mécanisme d'alerte relatif au score de santé.
 
 Cette réalisation constitue une étape supplémentaire vers l'automatisation globale des opérations réseau du campus Atlas Distribution.
+---
+# Niveau 3 : Configurer un routeur IOS XE par API
+
+## 3.1. Objectif
+
+L'objectif de ce niveau est de configurer un routeur Cisco IOS XE à l'aide des protocoles RESTCONF et NETCONF, en exploitant les modèles de données YANG.
+
+Nous avons développé le script `routeur.py`, permettant de consulter les interfaces, de créer une interface Loopback propre à l'étudiant, de vérifier sa configuration et de la supprimer.
+
+## 3.2. Réponses aux questions
+
+### Question 1 : Lancez creer deux fois. Quels codes HTTP obtenez-vous, et pourquoi sont-ils différents ?
+
+Lors des tests en Plan B, nous avons obtenu les codes simulés suivants :
+
+- Premier appel : HTTP 201 Created, correspondant à la création d'une nouvelle ressource.
+- Deuxième appel : HTTP 204 No Content, correspondant à la mise à jour d'une ressource existante sans contenu retourné.
+
+La méthode PUT est idempotente. Plusieurs exécutions d'une même requête PUT conduisent au même état final de la ressource, sans créer plusieurs interfaces identiques.
+
+Ces codes ont été reproduits par notre simulation locale et ne constituent pas des réponses HTTP reçues du routeur réel.
+
+### Question 2 : PUT, PATCH ou POST pour créer une interface : quelle différence ?
+
+- PUT : crée ou remplace une ressource à une URI déterminée. Cette méthode est idempotente.
+- PATCH : modifie partiellement une ressource existante, sans remplacer nécessairement toute sa configuration.
+- POST : permet notamment de créer une ressource dans une collection. Cette méthode n'est pas nécessairement idempotente.
+
+Dans notre projet, nous utilisons PUT car le nom de l'interface et son URI sont connus à l'avance. Cette méthode permet de créer ou de mettre à jour Loopback190 sans créer de doublon.
+
+### Question 3 : Comparez la Loopback lue en RESTCONF (JSON) et en NETCONF (XML) : est-ce le même modèle YANG ?
+
+RESTCONF et NETCONF utilisent les mêmes modèles de données YANG pour représenter la configuration des interfaces, notamment `ietf-interfaces` et `ietf-ip`.
+
+RESTCONF utilise ici une représentation JSON, tandis que NETCONF utilise une représentation XML.
+
+Les informations obtenues lors de nos tests en Plan B sont identiques :
+
+| Paramètre | RESTCONF (JSON) | NETCONF (XML) |
+|---|---|---|
+| Nom | Loopback190 | Loopback190 |
+| Description | Projet Atlas - etudiant E90 | Projet Atlas - etudiant E90 |
+| Adresse IPv4 | 10.100.90.1 | 10.100.90.1 |
+| Masque | 255.255.255.255 | 255.255.255.255 |
+| État administratif | Activé | Activé |
+
+La différence concerne donc le protocole de communication et le format de représentation, et non le modèle de données utilisé.
+
+### Question 4 : Connectez-vous en SSH au routeur et tapez show running-config interface Loopbackxxx : que voyez-vous ?
+
+Pour notre code étudiant E90, la commande correspondante est :
+
+```text
+show running-config interface Loopback190
+```
+
+La configuration attendue est :
+
+```text
+interface Loopback190
+ description Projet Atlas - etudiant E90
+ ip address 10.100.90.1 255.255.255.255
+end
+```
+
+Cette commande permet normalement de vérifier que la configuration effectuée par RESTCONF est également présente dans la configuration active du routeur IOS XE.
+
+Cependant, les tentatives de connexion SSH à la sandbox Catalyst 8000v Always-On ont échoué malgré plusieurs réservations et renouvellements des identifiants.
+
+Nous n'avons donc pas pu exécuter cette commande sur le routeur réel. La configuration présentée ci-dessus correspond au résultat théorique attendu et non à une sortie SSH effectivement obtenue.
+
+## 3.3. Identification de l'interface de l'étudiant
+
+Le script utilise le code étudiant défini dans le fichier `.env` et la fonction `numero_etudiant()` fournie dans `commun.py`.
+
+Les paramètres sont calculés automatiquement :
+
+- Code étudiant : E90.
+- Numéro étudiant : 90.
+- Numéro de Loopback : 100 + 90 = 190.
+- Nom de l'interface : Loopback190.
+- Adresse IPv4 : 10.100.90.1.
+- Masque : 255.255.255.255 (/32).
+- Description : Projet Atlas - etudiant E90.
+
+Les fonctions `nom_loopback()` et `adresse_loopback()` sont définies afin de permettre leur réutilisation au niveau 5.
+
+## 3.4. Fonctionnement du script
+
+Le script `routeur.py` propose cinq actions :
+
+| Action | Fonctionnement | Protocole |
+|---|---|---|
+| lire | Consultation du nom du routeur et de ses interfaces | RESTCONF GET |
+| creer | Création ou mise à jour de la Loopback | RESTCONF PUT |
+| verifier | Vérification de l'existence et de l'adresse de la Loopback | RESTCONF GET |
+| netconf | Lecture de la configuration de la Loopback | NETCONF get-config |
+| supprimer | Suppression de la Loopback | RESTCONF DELETE |
+
+Lorsque le script est exécuté sans argument, il enchaîne automatiquement les actions `lire`, `creer`, `verifier` et `netconf`.
+
+Des contrôles supplémentaires permettent d'éviter la modification ou la suppression d'une interface qui ne correspond pas à celle de l'étudiant.
+
+L'interface GigabitEthernet1, utilisée pour l'administration du routeur, n'est jamais ciblée par les opérations d'écriture.
+
+## 3.5. Difficultés rencontrées avec la sandbox
+
+Le 26 décembre 2026, nous avons effectué plusieurs tentatives d'accès à la sandbox Catalyst 8000v Always-On.
+
+Les difficultés suivantes ont été constatées :
+
+- Échec de l'authentification SSH.
+- Refus des identifiants dans l'interface WebUI.
+- Réponses HTTP 404 Not Found lors des requêtes RESTCONF.
+- Impossibilité d'établir une connexion TCP sur le port NETCONF 830.
+
+Nous avons renouvelé les réservations et testé plusieurs réseaux ainsi que différents outils, notamment Postman, Python et OpenSSH.
+
+Une tentative complémentaire a été effectuée avec une sandbox On-Demand et le client VPN OpenConnect. L'authentification VPN et la négociation du tunnel ont réussi, mais la création de l'interface réseau virtuelle sous Windows a échoué avec le message `Set up tun device failed`.
+
+La cause exacte des difficultés rencontrées avec la sandbox Always-On n'a pas pu être confirmée.
+
+Afin de poursuivre le projet, nous avons utilisé le mode Plan B.
+
+## 3.6. Mise en œuvre du Plan B
+
+Nous avons exploité les fichiers enregistrés fournis dans le dossier `planb` :
+
+- `restconf_hostname.json`
+- `restconf_interfaces.json`
+- `netconf_loopback.xml`
+
+Pour reproduire les opérations de création, de vérification et de suppression, nous avons ajouté une simulation locale persistante.
+
+Cette simulation conserve l'état des interfaces dans le fichier temporaire `.routeur_simulation_E90.json`.
+
+Les fichiers originaux fournis par le professeur ne sont pas modifiés. Le fichier temporaire est également exclu du suivi Git.
+
+La réponse XML enregistrée est adaptée aux paramètres de l'étudiant E90 et à l'état simulé de la Loopback.
+
+Toutes les opérations simulées sont explicitement identifiées dans les sorties du script.
+
+## 3.7. Résultats des tests
+
+| Test | Résultat observé en Plan B |
+|---|---|
+| Lecture du routeur | Cat8000V |
+| Interfaces initiales | 4 interfaces |
+| Première création | HTTP 201 simulé |
+| Deuxième création | HTTP 204 simulé |
+| Vérification IPv4 | Adresse conforme |
+| Lecture NETCONF | XML adapté et cohérent |
+| Suppression | HTTP 204 simulé |
+| Vérification après suppression | Loopback190 absente |
+| Deuxième suppression | Aucune erreur |
+| Exécution sans argument | Quatre actions exécutées correctement |
+
+La comparaison des interfaces avant la création et après la suppression confirme que les quatre interfaces initiales sont conservées dans la simulation.
+
+## 3.8. Captures et preuves
+
+| Capture | Description |
+|---|---|
+| `captures/niveau3/N3_01_Reservation_Catalyst8000v.PNG` | Réservation de la sandbox |
+| `captures/niveau3/N3_02_Diagnostic_Connexion_Catalyst8000v.PNG` | Diagnostic des connexions RESTCONF et NETCONF |
+| `captures/niveau3/N3_03_Postman_RESTCONF_Hostname_404.PNG` | Erreur RESTCONF lors de la lecture du nom |
+| `captures/niveau3/N3_04_Postman_RESTCONF_Interfaces_404.PNG` | Erreur RESTCONF lors de la lecture des interfaces |
+| `captures/niveau3/N3_05_WebUI_Authentification_Refusee.PNG` | Refus de l'authentification WebUI |
+| `captures/niveau3/N3_06_SSH_Authentification_Refusee.PNG` | Échec de l'authentification SSH |
+| `captures/niveau3/N3_07_Lecture_Interfaces_Avant_Creation.PNG` | Lecture initiale en Plan B |
+| `captures/niveau3/N3_08_Creation_Loopback190.PNG` | Première création simulée |
+| `captures/niveau3/N3_09_Deuxieme_Creation_Idempotence.PNG` | Test d'idempotence de PUT |
+| `captures/niveau3/N3_10_Verification_Loopback190.PNG` | Vérification de l'adresse IPv4 |
+| `captures/niveau3/N3_11_Lecture_NETCONF_XML.PNG` | Lecture XML en Plan B |
+| `captures/niveau3/N3_12_Suppression_Loopback190.PNG` | Suppression simulée |
+| `captures/niveau3/N3_13_Verification_Apres_Suppression.PNG` | Vérification finale et deuxième suppression |
+| `captures/niveau3/N3_14_Execution_Automatique.PNG` | Exécution automatique des quatre actions |
+
+## 3.9. Conclusion
+
+Ce niveau nous a permis de mettre en œuvre les principes de configuration automatisée d'un routeur IOS XE à travers RESTCONF et NETCONF, ainsi que de comprendre l'utilisation des modèles YANG.
+
+Les cinq actions du script ont été testées avec succès en Plan B. Nous avons également vérifié l'idempotence de PUT, la cohérence des représentations JSON et XML et la conservation des interfaces initiales dans la simulation.
+
+En raison des difficultés d'accès à la sandbox, les opérations réelles de configuration et la vérification SSH n'ont pas pu être validées. La simulation locale constitue une solution complémentaire dont l'acceptation pour les opérations d'écriture RESTCONF reste à confirmer auprès du professeur.
+
