@@ -328,6 +328,18 @@ Les captures sont classées par niveau dans le dossier `captures`.
 | captures/niveau4 | Déploiement et vérification du datacenter ACI |
 | captures/niveau5 | Orchestration globale, idempotence et nettoyage en mode réel et Plan B |
 
+## Vidéo de démonstration finale
+
+La vidéo présente le fonctionnement de l'outil Atlas NetOps sur les sandboxes réelles :
+
+- Vérification de l'état initial des ressources.
+- Déploiement de la Loopback190 et du tenant Atlas-E90.
+- Vérification de l'idempotence par un second déploiement.
+- Vérification de l'état des ressources après déploiement.
+- Nettoyage final des ressources.
+
+[Consulter la vidéo de démonstration finale](https://drive.google.com/file/d/1CvkIOgNILjbAT0-zaVe3A5F29WAj91Kz/view?usp=sharing)
+
 ## Précautions
 
 - Ne jamais publier les identifiants et les jetons d'authentification.
